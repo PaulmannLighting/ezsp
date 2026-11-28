@@ -413,6 +413,8 @@ endpoint registry, and callback workflows.
 - active and energy scans convert validated `ChannelMask` and `ScanDuration`
   values to EZSP primitives, then reuse `Ncp` scan registration and callback
   aggregation;
+- the actor advertises 2.4 GHz ZDP Network Update support. Address discovery
+  and Basic Network Updates use the hardware API's firmware modes;
 - `allow_joins` converts the duration to whole seconds, clamps it to `u8::MAX`,
   issues `permitJoining`, and returns the effective duration;
 - `route_request` issues a high-RAM many-to-one route request;
@@ -516,10 +518,13 @@ flowchart LR
     indication --> event[Event Apsde DataIndication]
 ```
 
-APSDE conversion maps unicast and broadcast message types to the coordinator
-network address plus the received endpoint, and multicast types to group IDs.
-It preserves the sender short address and endpoint, profile, cluster, payload,
-and link quality. The event wrapper also maps the incoming APS frame's
+APSDE conversion maps unicasts to the coordinator network address and
+multicasts to group IDs. Broadcasts retain their delivery type and target
+endpoint. The indication uses the all-devices selector because EZSP does not
+report the original NWK broadcast address. The coordinator uses the broadcast
+delivery type when handling delegated ZDP requests. The conversion preserves
+the sender short address and endpoint, profile, cluster, payload, and link
+quality. The event wrapper also maps the incoming APS frame's
 `ZDO_RESPONSE_REQUIRED` option to `ApsdeEvent::DataIndication`'s
 `zdo_response_required` field. EZSP exposes neither a reception timestamp nor a
 key-pair handle, so those implementation-defined types are `()`. RSSI, binding

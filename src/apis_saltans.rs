@@ -8,6 +8,8 @@
 //! [`NcpDriver`] implements [`apis_saltans_hw::Driver`]. The implementation maps
 //! identity lookup, scans, permit-joining, route discovery, address lookup, and
 //! APSDE data requests to typed EZSP commands and high-level NCP workflows.
+//! It advertises 2.4 GHz Network Update support and uses firmware processing
+//! for address discovery and Basic Network Updates.
 //!
 //! [`crate::Builder::start`] returns an [`Ncp`] inside its build result. Wrap it
 //! to create the hardware actor and spawn the returned future alongside the
@@ -59,8 +61,10 @@
 //!
 //! Incoming APS messages convert into
 //! `apis_saltans_hw::aps::apsde::DataIndication` values, preserving APSDE
-//! addressing, profile, cluster, payload, and link quality. EZSP provides
-//! neither a reception timestamp nor a device-key-pair handle, so both
+//! delivery type, profile, cluster, payload, and link quality. EZSP reports
+//! broadcast delivery without its original network destination, so the
+//! indication uses the all-devices broadcast selector. EZSP provides neither
+//! a reception timestamp nor a device-key-pair handle, so both
 //! backend-defined context values are `()`.
 //!
 //! # Errors

@@ -11,12 +11,12 @@ pub enum ParseApsFrameError {
     #[error("Invalid APSDE source network address: {0:#06X}")]
     SourceAddress(u16),
 
-    /// The APS source endpoint was the broadcast endpoint.
+    /// The APS source endpoint was reserved or was the broadcast endpoint.
     #[error("Invalid individual APS source endpoint: {0:#04X}")]
     SourceEndpoint(u8),
 
-    /// The APS destination endpoint was the broadcast endpoint.
-    #[error("Invalid individual APS destination endpoint: {0:#04X}")]
+    /// The APS destination endpoint was reserved or was the broadcast endpoint in a unicast.
+    #[error("Invalid APS destination endpoint: {0:#04X}")]
     DestinationEndpoint(u8),
 
     /// The multicast callback carried an invalid group identifier.

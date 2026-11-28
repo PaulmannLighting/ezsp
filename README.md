@@ -323,8 +323,8 @@ one ASHv2 DATA payload.
 
 ## `apis-saltans` integration
 
-Applications importing hardware types should use the `apis-saltans-hw` version
-declared in this crate's `Cargo.toml`.
+Applications importing hardware types should use the same `apis-saltans-hw`
+release series as EZSP, currently 0.21.
 
 `ezsp::apis_saltans::NcpDriver` owns an initialized `ezsp::Ncp` and implements
 `apis_saltans_hw::Driver` using that NCP's EZSP connection and callback handler.
@@ -334,6 +334,8 @@ The mapping provides the following operations.
 - PAN and IEEE identity plus typed device-address lookup operations;
 - typed channel masks and scan durations through the existing callback
   aggregator;
+- 2.4 GHz ZDP Network Update capabilities with firmware processing for Basic
+  Network Updates and ZDP address discovery;
 - permit joining, with the requested duration truncated to whole seconds and
   clamped to 255 seconds;
 - high-RAM many-to-one route requests; and
@@ -424,10 +426,12 @@ the join policy decision.
 
 Complete incoming APS messages convert separately into
 `apis_saltans_hw::aps::apsde::DataIndication<bytes::Bytes, ()>`. The conversion
-preserves the received destination, source short address and endpoint, profile,
-cluster, payload, and link quality. The coordinator address is used as the
-local destination for received unicasts and broadcasts. EZSP does not expose an
-APSDE reception timestamp or key-pair handle, and the removed NWK envelope
+preserves the source short address and endpoint, profile, cluster, payload, and
+link quality. Unicasts use the coordinator address as
+their local destination. Broadcast indications preserve delivery type and the
+target endpoint, including the APS broadcast endpoint. They use the all-devices
+selector because EZSP supplies no original NWK broadcast address. EZSP does not
+expose an APSDE reception timestamp or key-pair handle, and the removed NWK envelope
 fields for RSSI, binding index, and source-route overhead have no corresponding
 field in the new API. Direct conversion to `apis_saltans_hw::Event` wraps the
 indication in `Event::Apsde(ApsdeEvent::DataIndication { .. })` and carries the

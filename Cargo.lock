@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "apis-saltans-aps"
-version = "0.13.1"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ce591681a30adeb9ca593cc95f19aa9d54f17939e933d71997be2c6fe6cc8863"
+checksum = "fefa423a95316888bd5d8220599c60d369c134801ee7002f14177524e5dc3bc9"
 dependencies = [
  "apis-saltans-core",
  "bitflags",
@@ -21,12 +21,13 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-core"
-version = "0.11.5"
+version = "0.12.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cbb5bef94fba06734ab59ff9959dd837b2642a5301c84ccebfb5e601bd462de0"
+checksum = "c6e58e265bc3f482be86485de0869d68e5993f9c6fb9a5d1744ae4393b415a89"
 dependencies = [
  "bitflags",
  "chrono",
+ "const_env",
  "heapless",
  "intx",
  "le-stream",
@@ -40,9 +41,9 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-hw"
-version = "0.20.0"
+version = "0.21.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ab51df87f9d1bf6508506e8030d44655e5ea441e0be862b1e3b18fd4d91b37b3"
+checksum = "538d913e801f4904b78167728799c3127732de589149ab6dd467216b7a11e876"
 dependencies = [
  "apis-saltans-aps",
  "apis-saltans-core",
@@ -54,19 +55,17 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-zdp"
-version = "0.13.2"
+version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f585fc551ce7ca9ce78b22eac083e1fa35ece7ffc70759a339a704042c07ca8b"
+checksum = "977eef3ea130f4af669c322260965edf6d405e9f37da2d9a5afbd1b6e253a171"
 dependencies = [
  "apis-saltans-aps",
  "apis-saltans-core",
  "bitflags",
- "const_env",
  "heapless",
  "le-stream",
  "num_enum",
  "repr-discriminant",
- "serde",
  "thiserror",
 ]
 
@@ -171,7 +170,7 @@ dependencies = [
 
 [[package]]
 name = "ezsp"
-version = "22.0.0"
+version = "23.0.0"
 dependencies = [
  "apis-saltans-hw",
  "bitflags",
@@ -407,35 +406,6 @@ name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8a7852d02fc848982e0c167ef163aaff9cd91dc640ba85e263cb1ce46fae51cd"
-
-[[package]]
-name = "serde"
-version = "1.0.229"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
-dependencies = [
- "serde_core",
-]
-
-[[package]]
-name = "serde_core"
-version = "1.0.229"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "67dca2c9c51e58a4791a4b1ed58308b39c64224d349a935ab5039aa360942a48"
-dependencies = [
- "serde_derive",
-]
-
-[[package]]
-name = "serde_derive"
-version = "1.0.229"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7a5d71263a5a7d47b41f6b3f06ba276f10cc18b0931f1799f710578e2309348"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 3.0.3",
-]
 
 [[package]]
 name = "silizium"

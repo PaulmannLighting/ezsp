@@ -10,6 +10,8 @@
 //!   respectively;
 //! - active and energy scans translate the typed channel mask and duration into
 //!   EZSP values and use [`Ncp`] callback aggregation;
+//! - ZDP Network Update capabilities declare 2.4 GHz support and use firmware
+//!   processing for Basic Network Updates;
 //! - permit-joining duration is truncated to whole seconds and clamped to
 //!   `u8::MAX` seconds;
 //! - route requests use a high-RAM many-to-one concentrator request;
@@ -40,7 +42,8 @@ use apis_saltans_hw::core::short_id::Device;
 use apis_saltans_hw::core::{IeeeAddress, Profile};
 use apis_saltans_hw::zdp::SimpleDescriptor;
 use apis_saltans_hw::{
-    ChannelMask, Driver, Error, FoundNetwork, ScanDuration, ScannedChannel, TxOptions,
+    ChannelMask, Driver, Error, FoundNetwork, NetworkUpdateBands, ScanDuration, ScannedChannel,
+    TxOptions,
 };
 use bytes::Bytes;
 use log::error;
@@ -97,6 +100,10 @@ enum BoundaryError {
 }
 
 impl Driver for NcpDriver {
+    fn network_update_bands(&self) -> Option<NetworkUpdateBands> {
+        Some(NetworkUpdateBands::Ghz2_4)
+    }
+
     #[allow(
         clippy::unused_async_trait_impl,
         reason = "trait implementations use async fn syntax consistently"

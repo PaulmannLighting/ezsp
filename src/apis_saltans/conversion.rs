@@ -84,11 +84,15 @@ impl TryFrom<DefragmentedMessage> for Event {
 
 #[cfg(test)]
 mod tests {
+    use apis_saltans_hw::aps::apsde::ReceivedDestination;
+    use apis_saltans_hw::core::Endpoint;
+    use apis_saltans_hw::core::short_id::Broadcast;
     use apis_saltans_hw::{ApsdeEvent, DeviceEvent, Event};
     use le_stream::FromLeStream;
 
     use crate::ember::device::Update;
     use crate::ember::join::Decision;
+    use crate::ember::message::Incoming;
     use crate::frame::{Parameter, Parsable};
     use crate::parameters::messaging::handler::IncomingMessage;
     use crate::parameters::networking::handler::ChildJoin;
@@ -105,6 +109,8 @@ mod tests {
     const TRUST_CENTER_JOIN_BYTES: [u8; 14] = [
         0x34, 0x12, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x00, 0x03, 0x00, 0x00,
     ];
+    const MESSAGE_TYPE_INDEX: usize = 0;
+    const DESTINATION_ENDPOINT_INDEX: usize = 6;
     const ZDO_RESPONSE_REQUIRED_INDEX: usize = 8;
     const ZDO_RESPONSE_REQUIRED: u8 = 0x40;
     const INCOMING_MESSAGE_BYTES: [u8; 20] = [
@@ -222,8 +228,10 @@ mod tests {
         }
     }
 
-    fn incoming_event(zdo_response_required: bool) -> Event {
+    fn incoming_event(typ: Incoming, destination: Endpoint, zdo_response_required: bool) -> Event {
         let mut bytes = INCOMING_MESSAGE_BYTES;
+        bytes[MESSAGE_TYPE_INDEX] = typ.into();
+        bytes[DESTINATION_ENDPOINT_INDEX] = destination.as_u8();
         if zdo_response_required {
             bytes[ZDO_RESPONSE_REQUIRED_INDEX] = ZDO_RESPONSE_REQUIRED;
         }
@@ -240,12 +248,49 @@ mod tests {
             let Event::Apsde(ApsdeEvent::DataIndication {
                 zdo_response_required,
                 ..
-            }) = incoming_event(expected)
+            }) = incoming_event(Incoming::Unicast, Endpoint::Data, expected)
             else {
                 panic!("incomingMessage must become a data indication");
             };
 
             assert_eq!(zdo_response_required, expected);
         }
+    }
+
+    #[test]
+    fn preserves_broadcast_delivery_and_destination_endpoint() {
+        for typ in [Incoming::Broadcast, Incoming::BroadcastLoopback] {
+            for endpoint in [Endpoint::Data, Endpoint::Broadcast] {
+                let Event::Apsde(ApsdeEvent::DataIndication {
+                    indication,
+                    zdo_response_required: true,
+                }) = incoming_event(typ, endpoint, true)
+                else {
+                    panic!("a delegated broadcast must become a data indication");
+                };
+
+                assert_eq!(
+                    indication.metadata().destination(),
+                    ReceivedDestination::Broadcast {
+                        address: Broadcast::AllDevices,
+                        endpoint,
+                    }
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn preserves_green_power_unicast_endpoint() {
+        let Event::Apsde(ApsdeEvent::DataIndication { indication, .. }) =
+            incoming_event(Incoming::Unicast, Endpoint::GreenPower, false)
+        else {
+            panic!("a Green Power unicast must become a data indication");
+        };
+
+        assert!(matches!(
+            indication.metadata().destination(),
+            ReceivedDestination::Network { endpoint, .. } if endpoint.get() == Endpoint::GreenPower
+        ));
     }
 }

@@ -4,11 +4,14 @@
 //! cluster, payload, and link quality exposed by EZSP. EZSP does not attach a
 //! reception timestamp or APS key-pair handle, so both backend-defined context
 //! values are `()`.
+//! Broadcasts use the all-devices selector because EZSP reports the delivery
+//! type without the original NWK broadcast address.
 
 use apis_saltans_hw::aps::apsde::{
     DataIndication, IndicationMetadata, IndicationStatus, IndividualEndpoint, NetworkAddress,
     ReceivedDestination, Security, Source,
 };
+use apis_saltans_hw::core::short_id::Broadcast;
 use apis_saltans_hw::core::{Endpoint, GroupId};
 use bytes::Bytes;
 
@@ -24,18 +27,19 @@ impl TryFrom<DefragmentedMessage> for DataIndication<Bytes, ()> {
     fn try_from(message: DefragmentedMessage) -> Result<Self, Self::Error> {
         let aps_frame = message.aps_frame();
         let typ = message.typ().map_err(ParseApsFrameError::MessageType)?;
-        let destination_endpoint = individual_endpoint(
-            aps_frame.destination_endpoint(),
-            ParseApsFrameError::DestinationEndpoint,
-        )?;
+        let destination_id = aps_frame.destination_endpoint();
+        let destination_endpoint = Endpoint::try_from(destination_id)
+            .map_err(|_| ParseApsFrameError::DestinationEndpoint(destination_id))?;
         let destination = match typ {
-            Incoming::Broadcast
-            | Incoming::BroadcastLoopback
-            | Incoming::Unicast
-            | Incoming::UnicastReply => ReceivedDestination::Network {
+            Incoming::Broadcast | Incoming::BroadcastLoopback => ReceivedDestination::Broadcast {
+                address: Broadcast::AllDevices,
+                endpoint: destination_endpoint,
+            },
+            Incoming::Unicast | Incoming::UnicastReply => ReceivedDestination::Network {
                 address: NetworkAddress::new(COORDINATOR_NETWORK_ADDRESS)
                     .expect("the coordinator address is a valid APSDE network address"),
-                endpoint: destination_endpoint,
+                endpoint: IndividualEndpoint::new(destination_endpoint)
+                    .ok_or(ParseApsFrameError::DestinationEndpoint(destination_id))?,
             },
             Incoming::Multicast | Incoming::MulticastLoopback => ReceivedDestination::Group(
                 GroupId::new(aps_frame.group_id())
@@ -45,10 +49,10 @@ impl TryFrom<DefragmentedMessage> for DataIndication<Bytes, ()> {
                 return Err(ParseApsFrameError::MessageType(typ.into()));
             }
         };
-        let source_endpoint = individual_endpoint(
-            aps_frame.source_endpoint(),
-            ParseApsFrameError::SourceEndpoint,
-        )?;
+        let source_endpoint = Endpoint::try_from(aps_frame.source_endpoint())
+            .ok()
+            .and_then(IndividualEndpoint::new)
+            .ok_or_else(|| ParseApsFrameError::SourceEndpoint(aps_frame.source_endpoint()))?;
         let source_address = NetworkAddress::new(message.sender())
             .ok_or_else(|| ParseApsFrameError::SourceAddress(message.sender()))?;
         let metadata = IndicationMetadata {
@@ -70,12 +74,4 @@ impl TryFrom<DefragmentedMessage> for DataIndication<Bytes, ()> {
             message.into_message().into_iter().collect(),
         ))
     }
-}
-
-fn individual_endpoint(
-    endpoint: u8,
-    error: fn(u8) -> ParseApsFrameError,
-) -> Result<IndividualEndpoint, ParseApsFrameError> {
-    let parsed_endpoint = Endpoint::try_from(endpoint).map_err(|_| error(endpoint))?;
-    IndividualEndpoint::new(parsed_endpoint).ok_or_else(|| error(endpoint))
 }

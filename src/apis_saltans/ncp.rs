@@ -1,10 +1,8 @@
-//! `apis_saltans_hw::Driver` implementation for [`Ncp`].
+//! `apis_saltans_hw::Driver` implementation for [`NcpDriver`].
 //!
-//! The implementation is attached directly to the high-level [`Ncp`]; there is
-//! no feature-specific wrapper. The `Ncp` already owns the endpoint descriptors
-//! registered by [`crate::Builder`], so `Driver::get_endpoints` converts that
-//! stored list back to `apis-saltans` simple descriptors. Unsupported profile
-//! IDs are logged and omitted from the result.
+//! The wrapped [`Ncp`] owns the endpoint descriptors registered by
+//! [`crate::Builder`]. `Driver::get_endpoints` converts them to `apis-saltans`
+//! simple descriptors. Unsupported profile IDs are logged and omitted.
 //!
 //! Driver operations map to EZSP as follows:
 //!
@@ -18,7 +16,8 @@
 //! - address translation uses typed device short IDs with the EZSP
 //!   address-table lookup commands; and
 //! - APSDE request transmission delegates to explicit-source
-//!   [`Ncp::unicast`], [`Ncp::broadcast`], or [`Ncp::multicast`].
+//!   [`Ncp::unicast`](crate::Ncp::unicast), [`Ncp::broadcast`](crate::Ncp::broadcast),
+//!   or [`Ncp::multicast`](crate::Ncp::multicast).
 //!
 //! The APS profile, cluster, source endpoint, correlation counter, radius, and
 //! transmission options come from the supplied APSDE request. EZSP assigns its
@@ -31,6 +30,8 @@
 //!
 //! A successful transmit call means that EZSP accepted the request. Its later
 //! `messageSent` callback is translated into an APSDE data confirmation.
+//!
+//! [`Ncp`]: crate::Ncp
 
 use std::time::Duration;
 
@@ -44,8 +45,9 @@ use apis_saltans_hw::{
 use bytes::Bytes;
 use log::error;
 
+use super::NcpDriver;
 use crate::ember::concentrator;
-use crate::{Messaging, MulticastOptions, Ncp, Networking, Utilities};
+use crate::{Messaging, MulticastOptions, Networking, Utilities};
 
 const DEFAULT_RADIUS_COUNTER: u8 = 0;
 const DEFAULT_MULTICAST_NONMEMBER_RADIUS: u8 = 0;
@@ -94,14 +96,15 @@ enum BoundaryError {
     TxOptions(TxOptions),
 }
 
-impl Driver for Ncp {
+impl Driver for NcpDriver {
     #[allow(
         clippy::unused_async_trait_impl,
         reason = "trait implementations use async fn syntax consistently"
     )]
     async fn get_endpoints(&self) -> Result<Box<[SimpleDescriptor]>, Error> {
         Ok(self
-            .endpoints
+            .ncp
+            .endpoints()
             .iter()
             .cloned()
             .filter_map(|endpoint| {
@@ -114,11 +117,12 @@ impl Driver for Ncp {
     }
 
     async fn get_pan_id(&mut self) -> Result<u16, Error> {
-        Ok(self.connection.get_network_parameters().await?.1.pan_id())
+        let (_, parameters) = self.ncp.connection().get_network_parameters().await?;
+        Ok(parameters.pan_id())
     }
 
     async fn get_ieee_address(&mut self) -> Result<IeeeAddress, Error> {
-        Ok(self.connection.get_eui64().await?.into())
+        Ok(self.ncp.connection().get_eui64().await?.into())
     }
 
     async fn scan_networks(
@@ -126,7 +130,8 @@ impl Driver for Ncp {
         channel_mask: ChannelMask,
         duration: ScanDuration,
     ) -> Result<Vec<FoundNetwork>, Error> {
-        self.scan_networks(channel_mask.bits(), duration.into())
+        self.ncp
+            .scan_networks(channel_mask.bits(), duration.into())
             .await
             .map_err(Error::backend)?
             .into_iter()
@@ -140,7 +145,8 @@ impl Driver for Ncp {
         channel_mask: ChannelMask,
         duration: ScanDuration,
     ) -> Result<Vec<ScannedChannel>, Error> {
-        self.scan_channels(channel_mask.bits(), duration.into())
+        self.ncp
+            .scan_channels(channel_mask.bits(), duration.into())
             .await
             .map_err(Error::backend)?
             .into_iter()
@@ -151,20 +157,22 @@ impl Driver for Ncp {
 
     async fn allow_joins(&mut self, duration: Duration) -> Result<Duration, Error> {
         let seconds = u8::try_from(duration.as_secs()).unwrap_or(u8::MAX);
-        self.connection.permit_joining(seconds.into()).await?;
+        self.ncp.connection().permit_joining(seconds.into()).await?;
         Ok(Duration::from_secs(u64::from(seconds)))
     }
 
     async fn route_request(&mut self, radius: u8) -> Result<(), Error> {
         Ok(self
-            .connection
+            .ncp
+            .connection()
             .send_many_to_one_route_request(concentrator::Type::HighRam, radius)
             .await?)
     }
 
     async fn short_id_to_ieee_address(&mut self, short_id: Device) -> Result<IeeeAddress, Error> {
         Ok(self
-            .connection
+            .ncp
+            .connection()
             .lookup_eui64_by_node_id(short_id.into())
             .await?
             .into())
@@ -175,7 +183,8 @@ impl Driver for Ncp {
         ieee_address: IeeeAddress,
     ) -> Result<Device, Error> {
         let short_id = self
-            .connection
+            .ncp
+            .connection()
             .lookup_node_id_by_eui64(ieee_address.into())
             .await?;
 
@@ -231,14 +240,15 @@ impl Driver for Ncp {
     }
 }
 
-impl Ncp {
+impl NcpDriver {
     /// Resolves an extended destination, retaining lookup failures as backend errors.
     async fn resolve_transmission_address(
-        &mut self,
+        &self,
         address: IeeeAddress,
     ) -> Result<NetworkAddress, Error> {
         let short_id = self
-            .connection
+            .ncp
+            .connection()
             .lookup_node_id_by_eui64(address.into())
             .await
             .map_err(Error::backend)?;
@@ -257,6 +267,7 @@ impl Ncp {
     ) -> Result<(), Error> {
         let aps_options = request.tx_options().into();
         Ok(self
+            .ncp
             .unicast(
                 request.source_endpoint().get().into(),
                 address.as_u16(),
@@ -282,6 +293,7 @@ impl Ncp {
         let aps_options = request.tx_options().into();
         let radius = request.radius_counter();
         Ok(self
+            .ncp
             .broadcast(
                 request.source_endpoint().get().into(),
                 address,
@@ -316,6 +328,7 @@ impl Ncp {
         let aps_options = request.tx_options().into();
         let radius = request.radius_counter();
         Ok(self
+            .ncp
             .multicast(
                 request.source_endpoint().get().into(),
                 address,

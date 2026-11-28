@@ -1,30 +1,41 @@
 //! Integration with the `apis-saltans` Zigbee hardware abstraction.
 //!
-//! Enabling the `apis-saltans` feature adds trait implementations and data-model
-//! conversions; it does not introduce another EZSP transport or wrap
-//! [`crate::Ncp`] in an adapter type.
+//! Wrap an initialized [`Ncp`] in [`NcpDriver`] to use the `apis-saltans` hardware
+//! API. The driver uses the NCP's existing EZSP connection and callback handler.
 //!
 //! # Driver implementation
 //!
-//! [`crate::Ncp`] implements `apis_saltans_hw::Driver`. The implementation maps
+//! [`NcpDriver`] implements [`apis_saltans_hw::Driver`]. The implementation maps
 //! identity lookup, scans, permit-joining, route discovery, address lookup, and
 //! APSDE data requests to typed EZSP commands and high-level NCP workflows.
 //!
-//! [`crate::Builder::start`] returns an [`Ncp`](crate::Ncp) inside its build
-//! result. To access it through an `apis-saltans` actor handle, call
-//! `apis_saltans_hw::Driver::into_actor` on that value with a nonzero channel
-//! capacity, then spawn the returned future. The `apis-saltans` driver actor
-//! serializes hardware requests; it is separate from the internal EZSP
-//! transmitter and receiver actors.
+//! [`crate::Builder::start`] returns an [`Ncp`] inside its build result. Wrap it
+//! to create the hardware actor and spawn the returned future alongside the
+//! EZSP transport, callback bridge, and event handler tasks.
+//!
+//! ```
+//! use std::num::NonZeroUsize;
+//!
+//! use apis_saltans_hw::Driver;
+//! use ezsp::apis_saltans::NcpDriver;
+//!
+//! # fn into_hardware_actor(ncp: ezsp::Ncp) {
+//! let (hardware, actor) = NcpDriver::new(ncp).into_actor(NonZeroUsize::MIN);
+//! # drop((hardware, actor));
+//! # }
+//! ```
 //!
 //! # Optional backup operations
 //!
-//! [`Ncp`](crate::Ncp) implements `NetworkDump` and `NetworkRestore`. Explicit
+//! [`NcpDriver`] implements `NetworkDump` and `NetworkRestore`. Explicit
 //! hardware actor registration enables dispatch; default registration stays
 //! disabled. An explicitly configured offline token profile enables capture and
 //! verified offline storage restoration. EZSP v8 can use the same traits for a
 //! rejoin backup. Its restore requires explicit opt-in and can form a running network.
-//! Initialize an idle restore target with [`crate::Builder::prepare`].
+//! Initialize an idle restore target with [`crate::Builder::prepare`]. To use
+//! the builder's configured radio transmit power for v8 restore, read it with
+//! [`crate::Builder::radio_tx_power`] before preparing the target and pass it to
+//! [`NcpDriver::with_restore_tx_power`].
 //!
 //! See [`backup`] for the offline firmware contract. Actor registration advertises
 //! dispatch support. The backend checks firmware and snapshot compatibility at runtime.
@@ -59,7 +70,54 @@
 //! source. Final acknowledged-unicast `messageSent` statuses are preserved in
 //! `apis_saltans_hw::aps::apsde::DataConfirm` values.
 
+use self::backup::OfflineTokenProfile;
+use crate::Ncp;
+use crate::ncp::DEFAULT_RADIO_TX_POWER;
+
 pub mod backup;
 mod conversion;
 mod error;
 mod ncp;
+
+/// An initialized EZSP NCP adapted to the `apis-saltans` hardware API.
+///
+/// The driver owns its [`Ncp`] and delegates to the existing connection and
+/// callback workflows. Applications can move the driver into the hardware actor
+/// with [`apis_saltans_hw::Driver::into_actor`].
+#[derive(Debug)]
+pub struct NcpDriver {
+    ncp: Ncp,
+    backup_profile: Option<OfflineTokenProfile>,
+    restore_tx_power: i8,
+}
+
+impl NcpDriver {
+    /// Wraps an initialized EZSP NCP with a default v8 restore power of 8 dBm.
+    #[must_use]
+    pub const fn new(ncp: Ncp) -> Self {
+        Self {
+            ncp,
+            backup_profile: None,
+            restore_tx_power: DEFAULT_RADIO_TX_POWER,
+        }
+    }
+
+    /// Borrows the wrapped EZSP NCP for direct access to its connection.
+    #[must_use]
+    pub const fn ncp(&self) -> &Ncp {
+        &self.ncp
+    }
+
+    /// Returns the wrapped EZSP NCP, consuming the driver.
+    #[must_use]
+    pub fn into_ncp(self) -> Ncp {
+        self.ncp
+    }
+
+    /// Sets the radio transmit power in dBm used when an EZSP v8 restore forms the network.
+    #[must_use]
+    pub const fn with_restore_tx_power(mut self, restore_tx_power: i8) -> Self {
+        self.restore_tx_power = restore_tx_power;
+        self
+    }
+}

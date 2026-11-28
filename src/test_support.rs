@@ -9,9 +9,7 @@ use le_stream::ToLeStream;
 use crate::frame::{Commands, Parameter, RespondsWith};
 use crate::{Communicate, Error, Parameters, Parsable};
 
-#[cfg(feature = "apis-saltans")]
 const CONNECTION_CAPACITY: usize = 16;
-#[cfg(feature = "apis-saltans")]
 const MAX_SCRIPT_POLLS: usize = 1024;
 
 /// One expected command and its raw response or transport failure.
@@ -95,16 +93,15 @@ where
 }
 
 /// Feed scripted transactions through an actual Connection rather than a blanket command mock.
-#[cfg(feature = "apis-saltans")]
 pub struct ConnectionScript {
     inbox: tokio::sync::mpsc::Receiver<crate::api::Message>,
     script: Script,
     expected_version: Option<u8>,
 }
 
-#[cfg(feature = "apis-saltans")]
 impl ConnectionScript {
     /// Construct an actor-channel-backed connection with the given negotiated protocol.
+    #[cfg(feature = "apis-saltans")]
     pub fn new(protocol: u8, script: Script) -> (crate::Connection, Self) {
         let (handle, inbox) = tokio::sync::mpsc::channel(CONNECTION_CAPACITY);
         let connection = crate::Connection {

@@ -399,10 +399,12 @@ oversized encoded frame is reported as `crate::Error`.
 
 ## `apis-saltans` integration
 
-The `apis-saltans` feature is implemented under `src/apis_saltans` and adds
-traits/conversions without introducing another transport or NCP wrapper.
+The `apis-saltans` feature exposes `ezsp::apis_saltans::NcpDriver`, which owns an
+initialized `Ncp`, an optional offline token profile, and a transmit power
+setting for EZSP v8 restore. It delegates to the wrapped NCP's connection,
+endpoint registry, and callback workflows.
 
-`Ncp` implements `apis_saltans_hw::Driver`. Driver operations map as follows:
+`NcpDriver` implements `apis_saltans_hw::Driver` with the following mappings.
 
 - `get_endpoints` converts the stored `Endpoint` list to `SimpleDescriptor`,
   logging and filtering values with unknown profiles;
@@ -420,16 +422,20 @@ traits/conversions without introducing another transport or NCP wrapper.
   `Ncp` unicast, broadcast, or multicast paths and propagates immediate
   acceptance failures.
 
-`Builder::start` returns `Ncp` inside a `BuildResult`, rather than an
-`NcpHandle`. Calling `Driver::into_actor(channel_capacity)` with a
-`NonZeroUsize` creates the separate `apis-saltans` driver actor and returns its
-`NcpHandle` plus a future. The application must spawn that future.
+`Builder::start` and `Builder::prepare` return `Ncp` inside a `BuildResult`.
+The application wraps it with `NcpDriver::new` and calls `Driver::into_actor`
+with a `NonZeroUsize` channel capacity to get the hardware `NcpHandle` and
+actor future. The application must spawn that future alongside the EZSP tasks.
+For a custom v8 restore transmit power, the application reads the configured
+value with `Builder::radio_tx_power()` before `prepare` and passes it to
+`NcpDriver::with_restore_tx_power`.
 
 ```mermaid
 flowchart LR
     app[Application] --> hwHandle[apis-saltans NcpHandle]
     hwHandle --> hwActor[Driver actor]
-    hwActor --> ncp[Ncp with Connection handle]
+    hwActor --> driver[NcpDriver]
+    driver --> ncp[Ncp with Connection handle]
     ncp --> ezspActor[EZSP transmitter actor]
     ezspActor --> device[Network Co-Processor]
     callbacks[EZSP callback stream] --> eventHandler[EZSP event handler]

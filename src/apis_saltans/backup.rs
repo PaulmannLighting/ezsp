@@ -20,12 +20,13 @@ pub use self::security::{
     EMBER_BACKUP_NAMESPACE, EMBER_BACKUP_STACK, EMBER_SECURITY_EXTENSION, EMBER_SECURITY_VERSION,
     EmberSecurityState,
 };
+use super::NcpDriver;
 use crate::api::backup_inspection::inspect;
 use crate::ember::network::Status;
 use crate::ezsp::config::Id;
 use crate::ezsp::value;
 use crate::{
-    BACKUP_INSPECTION_PROTOCOL_VERSION, Configuration, GetValueExt, Identity, Ncp, Networking,
+    BACKUP_INSPECTION_PROTOCOL_VERSION, Configuration, GetValueExt, Identity, Networking,
     TokenInterface, Utilities,
 };
 
@@ -46,7 +47,7 @@ const SNAPSHOT_BLOCKER: &str = "firmware has no qualified consistent complete sn
 const RESTORE_BLOCKER: &str =
     "persistent replay-state restoration and offline reset/readback are not qualified";
 
-impl Ncp {
+impl NcpDriver {
     /// Select an explicit offline token-image firmware contract.
     ///
     /// No real profile is bundled or hardware-certified. This opt-in asserts the
@@ -59,41 +60,46 @@ impl Ncp {
     }
 }
 
-impl NetworkDump for Ncp {
+impl NetworkDump for NcpDriver {
     async fn dump_network(&mut self) -> Result<NetworkBackup, Error> {
-        let protocol = self.connection.desired_version.get();
+        let protocol = self.ncp.connection().desired_version.get();
         if let Some(profile) = &self.backup_profile {
             check_protocol(protocol)?;
-            let mut session = self.connection.maintenance().await;
+            let mut session = self.ncp.connection().maintenance().await;
             return offline::capture(&mut session, profile).await;
         }
         if protocol == v8::VERSION {
-            return v8::capture(&mut self.connection.maintenance().await).await;
+            return v8::capture(&mut self.ncp.connection().maintenance().await).await;
         }
-        dump(&mut self.connection, protocol).await
+        dump(&mut self.ncp.connection(), protocol).await
     }
 }
 
-impl NetworkRestore for Ncp {
+impl NetworkRestore for NcpDriver {
     async fn validate_restore(
         &mut self,
         backup: &NetworkBackup,
         options: RestoreOptions,
     ) -> Result<(), Error> {
-        let protocol = self.connection.desired_version.get();
+        let protocol = self.ncp.connection().desired_version.get();
         if let Some(profile) = &self.backup_profile {
             let plan = RestorePlan::from_prepared(backup, options)?;
             check_protocol(protocol)?;
-            let mut session = self.connection.maintenance().await;
+            let mut session = self.ncp.connection().maintenance().await;
             return offline::validate(&mut session, profile, &plan, options)
                 .await
                 .map(drop);
         }
         if protocol == v8::VERSION {
-            return v8::validate(&mut self.connection.maintenance().await, backup, options).await;
+            return v8::validate(
+                &mut self.ncp.connection().maintenance().await,
+                backup,
+                options,
+            )
+            .await;
         }
         let plan = RestorePlan::from_prepared(backup, options)?;
-        validate_target(&mut self.connection, protocol, &plan).await
+        validate_target(&mut self.ncp.connection(), protocol, &plan).await
     }
 
     async fn restore_network(
@@ -101,19 +107,20 @@ impl NetworkRestore for Ncp {
         backup: NetworkBackup,
         options: RestoreOptions,
     ) -> Result<RestoreReport, Error> {
+        let protocol = self.ncp.connection().desired_version.get();
         if let Some(profile) = &self.backup_profile {
             let plan = RestorePlan::from_prepared(&backup, options).map_err(|error| {
                 BackupError::restore_failed(RestoreFailureState::Unchanged, error)
             })?;
-            check_protocol(self.connection.desired_version.get()).map_err(|error| {
+            check_protocol(protocol).map_err(|error| {
                 BackupError::restore_failed(RestoreFailureState::Unchanged, error)
             })?;
-            let mut session = self.connection.maintenance().await;
+            let mut session = self.ncp.connection().maintenance().await;
             return offline::restore(&mut session, profile, &plan, options).await;
         }
-        if self.connection.desired_version.get() == v8::VERSION {
+        if protocol == v8::VERSION {
             return v8::restore(
-                &mut self.connection.maintenance().await,
+                &mut self.ncp.connection().maintenance().await,
                 &backup,
                 options,
                 self.restore_tx_power,

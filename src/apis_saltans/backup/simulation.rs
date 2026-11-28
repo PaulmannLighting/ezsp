@@ -19,6 +19,7 @@ use super::profile::{
 };
 use super::tests::{backup, options, with_actor};
 use crate::api::Message;
+use crate::apis_saltans::NcpDriver;
 use crate::ember::aps::Options;
 use crate::ember::security::initial::Bitmask;
 use crate::ember::token::{Data, Info};
@@ -262,7 +263,7 @@ struct Simulator {
 }
 
 impl Simulator {
-    fn ncp(model: Model, profile: OfflineTokenProfile) -> (Ncp, Self) {
+    fn driver(model: Model, profile: OfflineTokenProfile) -> (NcpDriver, Self) {
         let (handle, inbox) = mpsc::channel(CAPACITY);
         let connection = Connection {
             desired_version: NonZeroU8::new(13).unwrap(),
@@ -270,10 +271,9 @@ impl Simulator {
             gate: Arc::new(RwLock::new(())),
         };
         let (events, _receiver) = mpsc::channel(CAPACITY);
-        let ncp = ready(Ncp::new(connection, Box::new([]), events, Options::NONE))
-            .unwrap()
-            .with_offline_token_backup(profile);
-        (ncp, Self { inbox, model })
+        let ncp = ready(Ncp::new(connection, Box::new([]), events, Options::NONE)).unwrap();
+        let driver = NcpDriver::new(ncp).with_offline_token_backup(profile);
+        (driver, Self { inbox, model })
     }
 
     fn run<F>(&mut self, future: F) -> F::Output
@@ -304,8 +304,8 @@ impl Simulator {
 }
 
 fn captured(profile: &OfflineTokenProfile) -> apis_saltans_hw::NetworkBackup {
-    let (mut ncp, mut simulator) = Simulator::ncp(Model::source(profile), profile.clone());
-    let backup = simulator.run(ncp.dump_network()).unwrap();
+    let (mut driver, mut simulator) = Simulator::driver(Model::source(profile), profile.clone());
+    let backup = simulator.run(driver.dump_network()).unwrap();
     assert_eq!(simulator.model.writes, 0);
     backup
 }
@@ -313,7 +313,7 @@ fn captured(profile: &OfflineTokenProfile) -> apis_saltans_hw::NetworkBackup {
 #[test]
 fn capture_and_restore_through_hardware_actors_preserves_complete_image_and_advances_counters() {
     let profile = profile(false);
-    let (source, mut simulator) = Simulator::ncp(Model::source(&profile), profile.clone());
+    let (source, mut simulator) = Simulator::driver(Model::source(&profile), profile.clone());
     let (handle, actor) = source
         .actor_builder(std::num::NonZeroUsize::MIN)
         .with_network_dump()
@@ -326,7 +326,7 @@ fn capture_and_restore_through_hardware_actors_preserves_complete_image_and_adva
     assert_eq!(backup.network_key().sequence_number(), 9);
     assert_eq!(backup.devices().len(), 1);
     assert_eq!(backup.devices()[0].nwk_rx_counter(), Some(500));
-    let (target, mut simulator) = Simulator::ncp(Model::target(&profile), profile.clone());
+    let (target, mut simulator) = Simulator::driver(Model::target(&profile), profile.clone());
     let (handle, actor) = target
         .actor_builder(std::num::NonZeroUsize::MIN)
         .with_network_restore()
@@ -396,7 +396,7 @@ fn shared_global_and_device_aps_counter_is_advanced_only_once() {
     let profile = profile(true);
     let backup = captured(&profile);
     assert_eq!(backup.devices()[0].link_key().unwrap().tx_counter(), 200);
-    let (target, mut simulator) = Simulator::ncp(Model::target(&profile), profile.clone());
+    let (target, mut simulator) = Simulator::driver(Model::target(&profile), profile.clone());
     let (handle, actor) = target
         .actor_builder(std::num::NonZeroUsize::MIN)
         .with_network_restore()
@@ -419,7 +419,7 @@ fn shared_global_and_device_aps_counter_is_advanced_only_once() {
 fn dropped_restore_receiver_does_not_interrupt_apply_and_recapture() {
     let profile = profile(false);
     let backup = captured(&profile);
-    let (target, mut simulator) = Simulator::ncp(Model::target(&profile), profile);
+    let (target, mut simulator) = Simulator::driver(Model::target(&profile), profile);
     let (handle, actor) = target
         .actor_builder(std::num::NonZeroUsize::MIN)
         .with_network_dump()
@@ -455,7 +455,7 @@ fn failed_or_corrupt_persistent_write_never_returns_a_success_report() {
         model.address = ADDRESS;
         model.corrupt_readback = corrupt;
         model.fail_write = (!corrupt).then_some(2);
-        let (mut target, mut simulator) = Simulator::ncp(model, profile.clone());
+        let (mut target, mut simulator) = Simulator::driver(model, profile.clone());
         let prepared = backup.prepare_restore(options()).unwrap();
         let result = simulator.run(target.restore_network(prepared, options()));
         assert!(matches!(
@@ -477,8 +477,8 @@ fn live_capture_and_unstable_offline_capture_are_rejected() {
         let mut model = Model::source(&profile);
         model.state = u8::from(live) * 2;
         model.change_capture = !live;
-        let (mut ncp, mut simulator) = Simulator::ncp(model, profile);
-        assert!(simulator.run(ncp.dump_network()).is_err());
+        let (mut driver, mut simulator) = Simulator::driver(model, profile);
+        assert!(simulator.run(driver.dump_network()).is_err());
         assert_eq!(simulator.model.writes, 0);
     }
 }
@@ -501,7 +501,7 @@ fn missing_image_wrong_catalog_and_normalized_token_disagreement_fail_before_wri
         if index == 2 {
             model.catalog[0] = Info::new(NETWORK, false, false, 39, 1);
         }
-        let (mut target, mut simulator) = Simulator::ncp(model, profile.clone());
+        let (mut target, mut simulator) = Simulator::driver(model, profile.clone());
         let prepared = backup.prepare_restore(options()).unwrap();
         assert!(
             simulator
@@ -515,9 +515,9 @@ fn missing_image_wrong_catalog_and_normalized_token_disagreement_fail_before_wri
 #[test]
 fn maintenance_session_blocks_borrowed_commands_until_drop() {
     let profile = profile(false);
-    let (ncp, mut simulator) = Simulator::ncp(Model::source(&profile), profile);
-    let mut connection = ncp.connection();
-    let session = ready(ncp.connection.maintenance());
+    let (driver, mut simulator) = Simulator::driver(Model::source(&profile), profile);
+    let mut connection = driver.ncp().connection();
+    let session = ready(connection.maintenance());
     {
         let mut operation = pin!(connection.get_eui64());
         let mut context = Context::from_waker(Waker::noop());
@@ -526,6 +526,7 @@ fn maintenance_session_blocks_borrowed_commands_until_drop() {
         drop(session);
         assert_eq!(simulator.run(operation).unwrap(), ADDRESS);
     }
+    let ncp = driver.into_ncp();
     let mut owned = ncp.connection().clone();
     drop(ncp);
     assert_eq!(simulator.run(owned.get_eui64()).unwrap(), ADDRESS);
@@ -537,7 +538,7 @@ fn deferred_identity_requires_explicit_reset_and_never_writes_network_tokens() {
     let backup = captured(&profile).prepare_restore(options()).unwrap();
     let mut model = Model::target(&profile);
     model.deferred_identity = true;
-    let (mut target, mut simulator) = Simulator::ncp(model, profile);
+    let (mut target, mut simulator) = Simulator::driver(model, profile);
     assert!(matches!(
         simulator.run(target.restore_network(backup, options())),
         Err(HardwareError::Backup(BackupError::RestoreFailed {
@@ -562,7 +563,7 @@ fn occupied_identity_and_insufficient_capacity_are_rejected_without_mutation() {
         } else {
             model.capacities = 0;
         }
-        let (mut target, mut simulator) = Simulator::ncp(model, profile.clone());
+        let (mut target, mut simulator) = Simulator::driver(model, profile.clone());
         assert!(matches!(
             simulator.run(target.restore_network(backup.clone(), options())),
             Err(HardwareError::Backup(BackupError::RestoreFailed {
@@ -626,10 +627,10 @@ fn embedded_counter_exhaustion_fails_before_target_io() {
         .image
         .advance(profile.security.tx_counter, u32::MAX - 202)
         .unwrap();
-    let (mut source, mut simulator) = Simulator::ncp(model, profile.clone());
+    let (mut source, mut simulator) = Simulator::driver(model, profile.clone());
     let backup = simulator.run(source.dump_network()).unwrap();
     let prepared = backup.prepare_restore(options()).unwrap();
-    let (mut target, mut simulator) = Simulator::ncp(Model::target(&profile), profile);
+    let (mut target, mut simulator) = Simulator::driver(Model::target(&profile), profile);
     assert!(
         simulator
             .run(target.restore_network(prepared, options()))

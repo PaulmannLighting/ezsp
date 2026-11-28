@@ -25,8 +25,8 @@ of the crate API.
 
 ## Features
 
-- `apis-saltans` implements `apis_saltans_hw::Driver` for `Ncp` and supplies
-  callback/event and data-model conversions.
+- `apis-saltans` provides the `apis_saltans::NcpDriver` wrapper and
+  conversions between EZSP and `apis-saltans` data models and events.
 - `semver` enables `semver` support in EZSP version APIs.
 
 This crate does not depend on, re-export, or provide an implementation of
@@ -128,7 +128,7 @@ Use `Ncp::connection()` to borrow the handle for direct EZSP reads and writes
 over the existing session. When storing the reference in a local variable, use
 `let mut connection = ncp.connection()` because the command traits take a
 mutable receiver. To retain an owned handle after moving the `Ncp` into an
-`apis-saltans` driver actor, call `ncp.connection().clone()` before `into_actor`.
+actor or task, call `ncp.connection().clone()` before transferring ownership.
 
 The event channel passed to `Builder::start` determines the application event
 type. That type must implement `TranslatableEvent`, which is automatically
@@ -323,15 +323,12 @@ one ASHv2 DATA payload.
 
 ## `apis-saltans` integration
 
-EZSP 20 uses `apis-saltans-hw` 0.19. Applications using the hardware types
-should use the matching release. Update exhaustive `ValueError` matches for
-the new backup-related variants. `Ncp::connection()` now gives callers direct
-access to the negotiated EZSP session through a shared reference.
+Applications importing hardware types should use the `apis-saltans-hw` version
+declared in this crate's `Cargo.toml`.
 
-The `apis-saltans` feature adds implementations and conversions around the
-normal actor-backed `Ncp`; it does not add a wrapper type or another transport.
-
-`Ncp` implements `apis_saltans_hw::Driver`. The mapping provides:
+`ezsp::apis_saltans::NcpDriver` owns an initialized `ezsp::Ncp` and implements
+`apis_saltans_hw::Driver` using that NCP's EZSP connection and callback handler.
+The mapping provides the following operations.
 
 - stored endpoint descriptors through `Driver::get_endpoints`;
 - PAN and IEEE identity plus typed device-address lookup operations;
@@ -343,23 +340,29 @@ normal actor-backed `Ncp`; it does not add a wrapper type or another transport.
 - network, extended, broadcast, and group APSDE transmission through the
   high-level NCP send helpers.
 
-After extracting `Ncp` from the `BuildResult`, call `Driver::into_actor` with a
-nonzero channel capacity and spawn its returned future to run the separate
-`apis-saltans` hardware actor:
+After extracting `Ncp` from the `BuildResult`, pass it to `NcpDriver::new`.
+Call `Driver::into_actor` on the wrapper with a nonzero channel capacity and
+spawn the returned hardware actor future.
 
 ```rust
 use std::num::NonZeroUsize;
 
 use apis_saltans_hw::Driver;
+use ezsp::apis_saltans::NcpDriver;
 
 const DRIVER_CHANNEL_CAPACITY: NonZeroUsize =
     NonZeroUsize::new(64).expect("driver channel capacity is nonzero");
 
-let (hardware, driver) = ncp.into_actor(DRIVER_CHANNEL_CAPACITY);
+let (hardware, driver) = NcpDriver::new(ncp).into_actor(DRIVER_CHANNEL_CAPACITY);
 tokio::spawn(driver);
 
 // `hardware` is an apis_saltans_hw::NcpHandle.
 ```
+
+When upgrading from a release with a `Driver` implementation on `Ncp`, wrap it
+before calling `into_actor`, `actor_builder`, or `with_offline_token_backup`.
+Use `NcpDriver::ncp()` to borrow the plain `Ncp` or `NcpDriver::into_ncp()` to
+take ownership of it again.
 
 The feature provides bidirectional endpoint conversion. Convert the ZDP simple
 descriptors used by `apis-saltans` before passing them to the EZSP builder:
@@ -477,12 +480,35 @@ through `apis-saltans-hw` with the `serde` feature and protect the stored creden
 Prepare an empty EZSP v8 restore target with `Builder::prepare`. The target
 must already have the original coordinator IEEE address, matching security
 level, normal Trust Center policies, and enough key-table slots. Keep the source
-coordinator offline. Run the target's transport actors, callback bridge, and
-event handler. Register restore on the hardware actor and use a Tokio time driver.
+coordinator offline. Run the target's transport actors and use a Tokio time driver.
+`NcpDriver` defaults to 8 dBm when a restore forms the network. For a custom
+setting, read `Builder::radio_tx_power()` before preparing the target, then pass
+it to the driver as shown below.
+
+```rust
+use std::num::NonZeroUsize;
+
+use apis_saltans_hw::Driver;
+use ezsp::BuildResult;
+use ezsp::apis_saltans::NcpDriver;
+
+let power = builder.radio_tx_power();
+let BuildResult { ncp, bridge, event_handler } = builder.prepare(endpoints, events).await?;
+tokio::spawn(bridge);
+tokio::spawn(event_handler);
+
+let (hardware, actor) = NcpDriver::new(ncp)
+    .with_restore_tx_power(power)
+    .actor_builder(NonZeroUsize::MIN)
+    .with_network_restore()
+    .build();
+tokio::spawn(actor);
+```
+
 Pass the original snapshot and `options.allow_rejoin()` to
 `CoordinatorStartup::restore_network()` or `NcpHandle::restore_network()`.
 Choose outgoing counter advances exceeding usage since capture, including
-earlier restores of that backup. Set the target transmit power on the builder.
+earlier restores of that backup.
 
 The restore forms a running network and verifies the identity, keys, and outgoing
 counter floors. The report contains the network update ID actually observed after
@@ -496,7 +522,7 @@ actors with `CoordinatorStartup::start_managed()` or `start()`.
 
 ### Complete offline token backup
 
-With `apis-saltans`, `Ncp` implements the shared `NetworkDump` and
+With `apis-saltans`, `NcpDriver` implements the shared `NetworkDump` and
 `NetworkRestore` traits. There is a successful, simulated end-to-end backend
 for **explicitly configured offline token profiles**. No hardware-qualified profile
 is bundled. Complete offline token capture and restore require an explicit profile.
@@ -513,15 +539,17 @@ including all required child, key, policy, and incoming replay state. Selecting 
 profile asserts these properties; matching version and catalog metadata cannot
 prove them. The synthetic layout in the tests is not a Silicon Labs token layout.
 
-Configure an **offline** `Ncp` and register the optional actor operations explicitly:
+Wrap an **offline** `Ncp`, configure its profile, and register the actor operations.
 
 ```rust,no_run
 # use std::num::NonZeroUsize;
 # use apis_saltans_hw::Driver;
+# use ezsp::apis_saltans::NcpDriver;
 # use ezsp::apis_saltans::backup::OfflineTokenProfile;
 # fn register(ncp: ezsp::Ncp, verified_profile: OfflineTokenProfile) {
-let ncp = ncp.with_offline_token_backup(verified_profile);
-let (handle, actor) = ncp.actor_builder(NonZeroUsize::MIN)
+let (handle, actor) = NcpDriver::new(ncp)
+    .with_offline_token_backup(verified_profile)
+    .actor_builder(NonZeroUsize::MIN)
     .with_network_dump()
     .with_network_restore()
     .build();

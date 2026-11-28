@@ -16,6 +16,7 @@ use super::{
     EmberSecurityState, RESTORE_BLOCKER, RestorePlan, SNAPSHOT_BLOCKER,
 };
 use crate::Ncp;
+use crate::apis_saltans::NcpDriver;
 use crate::ember::aps::Options;
 use crate::ember::security::initial::Bitmask;
 use crate::test_support::{ConnectionScript, Script, Transaction, ready};
@@ -88,11 +89,14 @@ pub(super) fn backup() -> NetworkBackup {
     )
 }
 
-pub(super) fn ncp(protocol: u8, transactions: Vec<Transaction>) -> (Ncp, ConnectionScript) {
+pub(super) fn driver(
+    protocol: u8,
+    transactions: Vec<Transaction>,
+) -> (NcpDriver, ConnectionScript) {
     let (connection, script) = ConnectionScript::new(protocol, Script::new(transactions));
     let (events, _receiver) = mpsc::channel(1);
     let ncp = ready(Ncp::new(connection, Box::new([]), events, Options::NONE)).unwrap();
-    (ncp, script)
+    (NcpDriver::new(ncp), script)
 }
 
 pub(super) async fn with_actor<A, R>(actor: A, request: R) -> R::Output
@@ -270,8 +274,8 @@ fn plan_rejects_all_counter_overflows_and_unknown_required_extensions() {
 
 #[test]
 fn disabled_actor_keeps_both_operations_unsupported() {
-    let (ncp, mut script) = ncp(13, vec![]);
-    let (handle, actor) = ncp.into_actor(NonZeroUsize::MIN);
+    let (driver, mut script) = driver(13, vec![]);
+    let (handle, actor) = driver.into_actor(NonZeroUsize::MIN);
     let result = script.run(with_actor(actor, async {
         let capabilities = handle.backup_capabilities().await.unwrap();
         assert!(!capabilities.can_dump());
@@ -283,8 +287,8 @@ fn disabled_actor_keeps_both_operations_unsupported() {
 
 #[test]
 fn registered_dump_checks_metadata_and_refuses_partial_export_without_writes() {
-    let (ncp, mut script) = ncp(13, dump_steps());
-    let (handle, actor) = ncp
+    let (driver, mut script) = driver(13, dump_steps());
+    let (handle, actor) = driver
         .actor_builder(NonZeroUsize::MIN)
         .with_network_dump()
         .build();
@@ -302,8 +306,8 @@ fn registered_dump_checks_metadata_and_refuses_partial_export_without_writes() {
 
 #[test]
 fn registered_restore_validates_the_target_without_mutation() {
-    let (ncp, mut script) = ncp(13, target());
-    let (handle, actor) = ncp
+    let (driver, mut script) = driver(13, target());
+    let (handle, actor) = driver
         .actor_builder(NonZeroUsize::MIN)
         .with_network_restore()
         .build();
@@ -321,9 +325,9 @@ fn registered_restore_validates_the_target_without_mutation() {
 
 #[test]
 fn direct_restore_revalidates_and_reports_unchanged_with_source() {
-    let (mut ncp, mut script) = ncp(13, target());
+    let (mut driver, mut script) = driver(13, target());
     let prepared = backup().prepare_restore(options()).unwrap();
-    let result = script.run(ncp.restore_network(prepared, options()));
+    let result = script.run(driver.restore_network(prepared, options()));
     let Err(Error::Backup(BackupError::RestoreFailed { state, source })) = result else {
         panic!("expected an unchanged restore failure");
     };
@@ -336,15 +340,15 @@ fn direct_restore_revalidates_and_reports_unchanged_with_source() {
 
 #[test]
 fn unqualified_protocol_and_bad_snapshots_issue_no_commands() {
-    let (mut ncp, mut script) = ncp(14, vec![]);
+    let (mut driver, mut script) = driver(14, vec![]);
     assert!(matches!(
-        script.run(ncp.dump_network()),
+        script.run(driver.dump_network()),
         Err(Error::Backup(BackupError::Incompatible(_)))
     ));
     let invalid = snapshot(NWK_COUNTER, vec![]);
     assert!(
         script
-            .run(ncp.validate_restore(&invalid, options()))
+            .run(driver.validate_restore(&invalid, options()))
             .is_err()
     );
 }
@@ -361,8 +365,8 @@ fn actor_rejects_normalized_and_extension_overflow_before_target_io() {
             vec![security(u32::MAX).to_extension().unwrap()],
         ),
     ] {
-        let (ncp, mut script) = ncp(13, vec![]);
-        let (handle, actor) = ncp
+        let (driver, mut script) = driver(13, vec![]);
+        let (handle, actor) = driver
             .actor_builder(NonZeroUsize::MIN)
             .with_network_restore()
             .build();
@@ -382,8 +386,8 @@ fn restore_rejects_live_targets_and_preserves_transport_errors() {
         Transaction::reply(NETWORK_STATE, &[], &[2]),
         Transaction::fail(NETWORK_STATE, &[]),
     ] {
-        let (mut ncp, mut script) = ncp(13, vec![response]);
-        let result = script.run(ncp.validate_restore(&backup(), options()));
+        let (mut driver, mut script) = driver(13, vec![response]);
+        let result = script.run(driver.validate_restore(&backup(), options()));
         assert!(matches!(
             result,
             Err(Error::Backup(BackupError::InvalidState) | Error::Backend(_))
@@ -398,9 +402,9 @@ fn insufficient_tables_are_rejected_before_writes() {
         Transaction::reply(GET_CONFIGURATION, &[0x1E], &[0, 0, 0]),
         Transaction::reply(GET_CONFIGURATION, &[0x11], &[0, 0, 0]),
     ]);
-    let (mut ncp, mut script) = ncp(13, small);
+    let (mut driver, mut script) = driver(13, small);
     assert!(matches!(
-        script.run(ncp.validate_restore(&backup(), options())),
+        script.run(driver.validate_restore(&backup(), options())),
         Err(Error::Backup(BackupError::Incompatible(
             "target key or child table is too small"
         )))
@@ -439,9 +443,9 @@ fn rejects_foreign_sources_and_alternate_network_key_transitions_without_io() {
             original.extensions().to_vec(),
         )
         .unwrap();
-        let (mut ncp, mut script) = ncp(13, vec![]);
+        let (mut driver, mut script) = driver(13, vec![]);
         assert!(matches!(
-            script.run(ncp.validate_restore(&unsupported, options())),
+            script.run(driver.validate_restore(&unsupported, options())),
             Err(Error::Backup(BackupError::Incompatible(_)))
         ));
     }
@@ -450,7 +454,7 @@ fn rejects_foreign_sources_and_alternate_network_key_transitions_without_io() {
 #[test]
 fn rejects_psa_unknown_storage_and_mismatched_firmware_without_writes() {
     for storage in [&[0, 1, 1][..], &[0, 1, 0xFF][..], &[0, 0][..]] {
-        let (mut ncp, mut script) = ncp(
+        let (mut driver, mut script) = driver(
             13,
             vec![
                 Transaction::reply(NETWORK_STATE, &[], &[0]),
@@ -458,11 +462,11 @@ fn rejects_psa_unknown_storage_and_mismatched_firmware_without_writes() {
             ],
         );
         assert!(matches!(
-            script.run(ncp.validate_restore(&backup(), options())),
+            script.run(driver.validate_restore(&backup(), options())),
             Err(Error::Backup(BackupError::Incompatible(_)))
         ));
     }
-    let (mut ncp, mut script) = ncp(
+    let (mut driver, mut script) = driver(
         13,
         vec![
             Transaction::reply(NETWORK_STATE, &[], &[0]),
@@ -471,7 +475,7 @@ fn rejects_psa_unknown_storage_and_mismatched_firmware_without_writes() {
         ],
     );
     assert!(matches!(
-        script.run(ncp.validate_restore(&backup(), options())),
+        script.run(driver.validate_restore(&backup(), options())),
         Err(Error::Backup(BackupError::Incompatible(
             "source and target firmware differ"
         )))
@@ -486,9 +490,9 @@ fn identity_writability_is_checked_without_reset_or_write() {
         Transaction::reply(GET_EUI64, &[], &[1; 8]),
         Transaction::reply(0x000B, &[0x0C], &[8, 1, 1, 1, 1, 1, 1, 1, 1]),
     ]);
-    let (mut ncp, mut script) = ncp(13, steps);
+    let (mut driver, mut script) = driver(13, steps);
     assert!(matches!(
-        script.run(ncp.validate_restore(&backup(), options())),
+        script.run(driver.validate_restore(&backup(), options())),
         Err(Error::Backup(BackupError::Incompatible(
             "custom EUI64 token cannot be overwritten"
         )))
@@ -503,8 +507,8 @@ fn combined_actor_keeps_ordinary_requests_and_survives_canceled_dump_receivers()
         &[],
         &[8, 7, 6, 5, 4, 3, 2, 1],
     ));
-    let (ncp, mut script) = ncp(13, steps);
-    let (handle, actor) = ncp
+    let (driver, mut script) = driver(13, steps);
+    let (handle, actor) = driver
         .actor_builder(NonZeroUsize::MIN)
         .with_network_dump()
         .with_network_restore()

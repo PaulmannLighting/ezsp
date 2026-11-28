@@ -119,6 +119,12 @@ impl Builder {
         self
     }
 
+    /// Returns the configured radio transmit power in dBm.
+    #[must_use]
+    pub const fn radio_tx_power(&self) -> i8 {
+        self.radio_tx_power
+    }
+
     /// Sets the manufacturer code in the NCP's node descriptor during startup.
     ///
     /// If this method is not called, the NCP's existing manufacturer code is
@@ -207,10 +213,11 @@ impl Builder {
 
     /// Configure an idle NCP and register endpoints while leaving its network stopped.
     ///
-    /// Use this to prepare a restore target. Run the returned bridge and event handler
-    /// before submitting a restore through the hardware actor.
+    /// Use this for workflows such as network restoration that require an idle NCP.
+    /// Spawn the returned bridge before the event handler, as with [`Self::start`].
     ///
     /// # Errors
+    ///
     /// Returns an error if the network is already running, or if setup fails.
     pub async fn prepare<E>(
         self,
@@ -280,11 +287,6 @@ impl Builder {
         )
         .await?;
 
-        #[cfg(feature = "apis-saltans")]
-        let ncp = Ncp {
-            restore_tx_power: self.radio_tx_power,
-            ..ncp
-        };
         if let Some(startup) = startup {
             start_network(&mut connected, &mut callbacks, startup, self.radio_tx_power).await?;
             configure_running_network(&mut connected, self.radio_tx_power).await?;
@@ -428,7 +430,7 @@ where
     Ok(())
 }
 
-#[cfg(all(test, feature = "apis-saltans"))]
+#[cfg(test)]
 mod tests {
     use std::num::NonZeroU8;
 
@@ -436,7 +438,7 @@ mod tests {
 
     use crate::test_support::{ConnectionScript, Script, Transaction};
     use crate::types::ByteSizedVec;
-    use crate::{Builder, Endpoint, Error, ember};
+    use crate::{Builder, Callback, DefragmentedMessage, Endpoint, Error, ember};
 
     const EZSP_V8: u8 = 8;
     const NETWORK_STATE: u16 = 0x0018;
@@ -447,6 +449,21 @@ mod tests {
     const PROFILE_ID: u16 = 0x0104;
     const DEVICE_ID: u16 = 0x0005;
     const TX_POWER: i8 = 5;
+
+    #[derive(Debug)]
+    struct TestEvent;
+
+    impl From<Callback> for TestEvent {
+        fn from(_: Callback) -> Self {
+            Self
+        }
+    }
+
+    impl From<DefragmentedMessage> for TestEvent {
+        fn from(_: DefragmentedMessage) -> Self {
+            Self
+        }
+    }
 
     const fn endpoint() -> Endpoint {
         Endpoint {
@@ -471,15 +488,15 @@ mod tests {
                 Transaction::reply(ADD_ENDPOINT, &[1, 4, 1, 5, 0, 0, 0, 0], &[0]),
             ]),
         );
-        let (events, _incoming) = mpsc::channel::<apis_saltans_hw::Event<()>>(1);
+        let (events, _incoming) = mpsc::channel::<TestEvent>(1);
         let builder = Builder::new(client)
             .with_desired_version(NonZeroU8::new(EZSP_V8).unwrap())
             .with_radio_tx_power(TX_POWER);
+        assert_eq!(builder.radio_tx_power(), TX_POWER);
         let target = script
             .run(builder.prepare(Box::new([endpoint()]), events))
             .unwrap();
-        assert_eq!(&*target.ncp.endpoints, &[endpoint()]);
-        assert_eq!(target.ncp.restore_tx_power, TX_POWER);
+        assert_eq!(target.ncp.endpoints(), &[endpoint()]);
     }
 
     #[test]
@@ -488,7 +505,7 @@ mod tests {
             EZSP_V8,
             Script::new([Transaction::reply(NETWORK_STATE, &[], &[2])]),
         );
-        let (events, _incoming) = mpsc::channel::<apis_saltans_hw::Event<()>>(1);
+        let (events, _incoming) = mpsc::channel::<TestEvent>(1);
         let builder = Builder::new(client).with_desired_version(NonZeroU8::new(EZSP_V8).unwrap());
         assert!(matches!(
             script.run(builder.prepare(Box::new([endpoint()]), events)),

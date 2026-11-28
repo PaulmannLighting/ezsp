@@ -12,10 +12,7 @@
 //! actors, configures the stack, registers endpoints, and returns an [`Ncp`]
 //! together with callback-processing futures for the caller to spawn.
 //! [`Startup`] records whether the builder should restore the NCP's persisted
-//! network or explicitly form a new network. With the
-//! `apis-saltans` feature, `Ncp` also implements
-//! `apis_saltans_hw::Driver` and gains conversions
-//! between EZSP and `apis-saltans` endpoint, scan, APS, and event types.
+//! network or explicitly form a new network.
 
 use tokio::sync::mpsc::Sender;
 use tokio::sync::mpsc::error::SendError;
@@ -47,7 +44,9 @@ mod startup;
 
 // The ZDP profile ID.
 const ZDP: u16 = 0x0000;
-const DEFAULT_RADIO_TX_POWER: i8 = 8;
+
+/// Default NCP radio transmit power in dBm.
+pub const DEFAULT_RADIO_TX_POWER: i8 = 8;
 
 /// Host-side helper for an EZSP Network Co-Processor.
 ///
@@ -60,14 +59,10 @@ const DEFAULT_RADIO_TX_POWER: i8 = 8;
 /// gives another clone of the connected handle to the background [`EventHandler`].
 #[derive(Debug)]
 pub struct Ncp {
-    pub(crate) connection: Connection,
-    pub(crate) endpoints: Box<[Endpoint]>,
+    connection: Connection,
+    endpoints: Box<[Endpoint]>,
     event_handler_handle: Sender<Message>,
     options: Options,
-    #[cfg(feature = "apis-saltans")]
-    pub(crate) backup_profile: Option<crate::apis_saltans::backup::OfflineTokenProfile>,
-    #[cfg(feature = "apis-saltans")]
-    pub(crate) restore_tx_power: i8,
 }
 
 impl Ncp {
@@ -78,6 +73,11 @@ impl Ncp {
     #[must_use]
     pub const fn connection(&self) -> &Connection {
         &self.connection
+    }
+
+    /// Borrows the registered endpoint descriptors in registration order.
+    pub(crate) fn endpoints(&self) -> &[Endpoint] {
+        &self.endpoints
     }
 
     /// Returns the first configured local endpoint that advertises an output cluster.
@@ -95,7 +95,7 @@ impl Ncp {
             return Ok(0);
         }
 
-        self.endpoints
+        self.endpoints()
             .iter()
             .find_map(|endpoint| {
                 if endpoint.output_clusters.contains(&cluster_id) {
@@ -143,10 +143,6 @@ impl Ncp {
             endpoints,
             event_handler_handle,
             options,
-            #[cfg(feature = "apis-saltans")]
-            backup_profile: None,
-            #[cfg(feature = "apis-saltans")]
-            restore_tx_power: DEFAULT_RADIO_TX_POWER,
         })
     }
 }

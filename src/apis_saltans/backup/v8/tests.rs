@@ -5,7 +5,7 @@ use apis_saltans_hw::{
     RestoreNetworkState, RestoreOptions,
 };
 
-use super::super::tests::{ncp, options, with_actor};
+use super::super::tests::{driver, options, with_actor};
 use crate::test_support::Transaction;
 
 const EZSP_V8: u8 = 8;
@@ -45,19 +45,20 @@ const APS_FLOOR: u32 = PARTNER_COUNTER + 20;
 const CHILD_SHORT: u16 = 0x1122;
 const ADDRESS_SHORT: u16 = 0x2233;
 const UPDATE_ID: u8 = 7;
-const TX_POWER: i8 = 8;
+const SOURCE_TX_POWER: i8 = 8;
+const RESTORE_TX_POWER: i8 = 5;
 
-fn network_parameters(update_id: u8) -> Vec<u8> {
+fn network_parameters(update_id: u8, tx_power: i8) -> Vec<u8> {
     let mut payload = EXT_PAN.to_vec();
     payload.extend(PAN_ID);
-    payload.extend([TX_POWER.to_le_bytes()[0], 15, 0, 0, 0, update_id]);
+    payload.extend([tx_power.to_le_bytes()[0], 15, 0, 0, 0, update_id]);
     payload.extend(CHANNEL_MASK);
     payload
 }
 
-fn observed_parameters(update_id: u8) -> Transaction {
+fn observed_parameters(update_id: u8, tx_power: i8) -> Transaction {
     let mut payload = vec![0, 1];
-    payload.extend(network_parameters(update_id));
+    payload.extend(network_parameters(update_id, tx_power));
     Transaction::reply(GET_NETWORK_PARAMETERS, &[], &payload)
 }
 
@@ -121,7 +122,7 @@ fn source() -> Vec<Transaction> {
     let mut transactions = vec![
         Transaction::reply(NETWORK_STATE, &[], &[2]),
         Transaction::reply(GET_EUI64, &[], &COORDINATOR),
-        observed_parameters(UPDATE_ID),
+        observed_parameters(UPDATE_ID, SOURCE_TX_POWER),
         Transaction::reply(GET_VALUE, &[0x11], &[0, 7, 0x34, 0x12, 6, 7, 10, 0, 0]),
         Transaction::reply(GET_CONFIGURATION, &[0x0D], &[0, 5, 0]),
         active_key(NWK_COUNTER - 1),
@@ -139,7 +140,7 @@ fn source() -> Vec<Transaction> {
     transactions.extend(trust_center(APS_COUNTER));
     transactions.extend([
         active_key(NWK_COUNTER),
-        observed_parameters(UPDATE_ID),
+        observed_parameters(UPDATE_ID, SOURCE_TX_POWER),
         Transaction::reply(NETWORK_STATE, &[], &[2]),
     ]);
     transactions
@@ -179,7 +180,7 @@ fn restore_writes(import_status: u8) -> Vec<Transaction> {
 }
 
 fn capture() -> NetworkBackup {
-    let (driver, mut script) = ncp(EZSP_V8, source());
+    let (driver, mut script) = driver(EZSP_V8, source());
     let (handle, actor) = driver
         .actor_builder(NonZeroUsize::MIN)
         .with_network_dump()
@@ -202,9 +203,9 @@ fn restore(
     options: RestoreOptions,
     transactions: Vec<Transaction>,
 ) -> Result<apis_saltans_hw::RestoreReport, Error> {
-    let (mut driver, mut script) = ncp(EZSP_V8, transactions);
-    driver.restore_tx_power = TX_POWER;
+    let (driver, mut script) = driver(EZSP_V8, transactions);
     let (handle, actor) = driver
+        .with_restore_tx_power(RESTORE_TX_POWER)
         .actor_builder(NonZeroUsize::MIN)
         .with_network_restore()
         .build();
@@ -238,9 +239,13 @@ fn captures_union_and_restores_v8_through_the_generic_actor() {
     }));
     let mut transactions = restore_script(restore_writes(0));
     transactions.extend([
-        Transaction::reply(FORM_NETWORK, &network_parameters(UPDATE_ID), &[0]),
+        Transaction::reply(
+            FORM_NETWORK,
+            &network_parameters(UPDATE_ID, RESTORE_TX_POWER),
+            &[0],
+        ),
         Transaction::reply(NETWORK_STATE, &[], &[2]),
-        observed_parameters(0),
+        observed_parameters(0, RESTORE_TX_POWER),
         Transaction::reply(GET_EUI64, &[], &COORDINATOR),
         active_key(NWK_FLOOR + 1),
     ]);
@@ -286,9 +291,13 @@ fn rejects_a_network_counter_rollback_during_live_readback() {
     let backup = capture();
     let mut transactions = restore_script(restore_writes(0));
     transactions.extend([
-        Transaction::reply(FORM_NETWORK, &network_parameters(UPDATE_ID), &[0]),
+        Transaction::reply(
+            FORM_NETWORK,
+            &network_parameters(UPDATE_ID, RESTORE_TX_POWER),
+            &[0],
+        ),
         Transaction::reply(NETWORK_STATE, &[], &[2]),
-        observed_parameters(UPDATE_ID),
+        observed_parameters(UPDATE_ID, RESTORE_TX_POWER),
         Transaction::reply(GET_EUI64, &[], &COORDINATOR),
         active_key(NWK_FLOOR - 1),
     ]);

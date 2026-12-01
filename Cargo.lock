@@ -4,9 +4,9 @@ version = 4
 
 [[package]]
 name = "apis-saltans-aps"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fefa423a95316888bd5d8220599c60d369c134801ee7002f14177524e5dc3bc9"
+checksum = "74eed5abf15e7587de1f5575225fbf87b238aeea02ca7fff8cacb726453f46a3"
 dependencies = [
  "apis-saltans-core",
  "bitflags",
@@ -21,15 +21,15 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-core"
-version = "0.12.0"
+version = "0.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6e58e265bc3f482be86485de0869d68e5993f9c6fb9a5d1744ae4393b415a89"
+checksum = "c11c9536cdddc82820da96cc04f9a577d41e17f783d7b713900c965fe36b66fa"
 dependencies = [
  "bitflags",
- "chrono",
  "const_env",
  "heapless",
  "intx",
+ "jiff",
  "le-stream",
  "log",
  "macaddr",
@@ -41,9 +41,9 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-hw"
-version = "0.21.0"
+version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "538d913e801f4904b78167728799c3127732de589149ab6dd467216b7a11e876"
+checksum = "5c17075edf96d02ff96571a6399cb06948461d483cc6fc2a05e1b730a9a0c265"
 dependencies = [
  "apis-saltans-aps",
  "apis-saltans-core",
@@ -55,9 +55,9 @@ dependencies = [
 
 [[package]]
 name = "apis-saltans-zdp"
-version = "0.14.0"
+version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "977eef3ea130f4af669c322260965edf6d405e9f37da2d9a5afbd1b6e253a171"
+checksum = "464d3b56255c63d12e2f2913ee1440e48d328af69d7daf8cbbb0aca33a96fc35"
 dependencies = [
  "apis-saltans-aps",
  "apis-saltans-core",
@@ -108,15 +108,6 @@ dependencies = [
  "cfg-if",
  "cpufeatures",
  "rand_core",
-]
-
-[[package]]
-name = "chrono"
-version = "0.4.45"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1aa79e62e7697b8e29b513a68abacf485adcd1fe8284a4316c5ae868e6633327"
-dependencies = [
- "num-traits",
 ]
 
 [[package]]
@@ -235,6 +226,39 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6f38a50a899dc47a6d0ed5508e7f601a2e34c3a85303514b5d137f3c10a0c75"
 
 [[package]]
+name = "jiff"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "107f2e89536b6818514025f6787b0d94d819e54fe3b40365275fc753de485b3f"
+dependencies = [
+ "jiff-core",
+ "jiff-static",
+ "portable-atomic",
+ "portable-atomic-util",
+]
+
+[[package]]
+name = "jiff-core"
+version = "1.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d44c923edf2bf456a982253f1a9ee1f6e89e421dffd0065d9b9a581da0def58f"
+dependencies = [
+ "log",
+]
+
+[[package]]
+name = "jiff-static"
+version = "1.0.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4996f71e569e3a3e32b925c28ef8f0027dc30bb1d594b33eeda409eea185f5c8"
+dependencies = [
+ "jiff-core",
+ "proc-macro2",
+ "quote",
+ "syn 3.0.10",
+]
+
+[[package]]
 name = "le-stream"
 version = "10.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -333,6 +357,21 @@ name = "pin-project-lite"
 version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
+
+[[package]]
+name = "portable-atomic"
+version = "1.15.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "05c8b63e8d9609db387f0324918f81d68fe27748f084ef092fb35954d0539a85"
+
+[[package]]
+name = "portable-atomic-util"
+version = "0.2.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "10ab3eb7f3becc3a1cbc4f2c6f20267996cfc1a6467a873763411b136a122715"
+dependencies = [
+ "portable-atomic",
+]
 
 [[package]]
 name = "proc-macro2"

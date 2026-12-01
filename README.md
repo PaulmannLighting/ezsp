@@ -324,7 +324,7 @@ one ASHv2 DATA payload.
 ## `apis-saltans` integration
 
 Applications importing hardware types should use the same `apis-saltans-hw`
-release series as EZSP, currently 0.21.
+release series as EZSP, currently 0.22.
 
 `ezsp::apis_saltans::NcpDriver` owns an initialized `ezsp::Ncp` and implements
 `apis_saltans_hw::Driver` using that NCP's EZSP connection and callback handler.

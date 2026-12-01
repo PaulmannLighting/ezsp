@@ -607,6 +607,12 @@ criteria = "safe-to-deploy"
 version = "0.3.33"
 notes = "AI-assisted: inspected source 0.3.33; build-time pkg-config probing via environment/filesystem/process execution as advertised. No runtime library capabilities."
 
+[[audits.portable-atomic]]
+who = "Codex"
+criteria = "safe-to-deploy"
+version = "1.15.0"
+notes = "AI-assisted: reviewed the published crate and the 1.14.0 to 1.15.0 diff. Checked the pre-v6 ARM kernel-helper gates and memory barriers, s390x compare-and-swap loops and register constraints, and the x86 and pointer-wrapper changes. The RISC-V syscall call site remains limited to CPU feature detection. The build script probes the configured Rust compiler and selects target configuration. Found no network or file I/O in the runtime library."
+
 [[audits.proc-macro2]]
 who = "Codex"
 criteria = "safe-to-deploy"
@@ -981,6 +987,27 @@ criteria = "safe-to-deploy"
 user-id = 539
 start = "2025-08-29"
 end = "2027-06-23"
+
+[[trusted.jiff]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:BurntSushi/jiff"
+start = "2026-11-24"
+end = "2026-11-25"
+notes = "Uses the existing Bytecode Alliance publisher review for the 1.0.3 release on 2026-11-24."
+
+[[trusted.jiff-core]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:BurntSushi/jiff"
+start = "2026-11-24"
+end = "2026-11-25"
+notes = "Uses the existing Bytecode Alliance publisher review for the 1.0.2 release on 2026-11-24."
+
+[[trusted.jiff-static]]
+criteria = "safe-to-deploy"
+trusted-publisher = "github:BurntSushi/jiff"
+start = "2026-11-24"
+end = "2026-11-25"
+notes = "Uses the existing Bytecode Alliance publisher review for the 1.0.3 release on 2026-11-24."
 
 [[trusted.js-sys]]
 criteria = "safe-to-deploy"

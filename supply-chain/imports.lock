@@ -2,29 +2,29 @@
 # cargo-vet imports lock
 
 [[publisher.apis-saltans-aps]]
-version = "0.14.0"
-when = "2026-11-28"
+version = "0.15.0"
+when = "2026-12-01"
 user-id = 290593
 user-login = "neumann-paulmann"
 user-name = "Richard Neumann"
 
 [[publisher.apis-saltans-core]]
-version = "0.12.0"
-when = "2026-11-28"
+version = "0.13.0"
+when = "2026-12-01"
 user-id = 290593
 user-login = "neumann-paulmann"
 user-name = "Richard Neumann"
 
 [[publisher.apis-saltans-hw]]
-version = "0.21.0"
-when = "2026-11-28"
+version = "0.22.0"
+when = "2026-12-01"
 user-id = 290593
 user-login = "neumann-paulmann"
 user-name = "Richard Neumann"
 
 [[publisher.apis-saltans-zdp]]
-version = "0.14.0"
-when = "2026-11-28"
+version = "0.15.0"
+when = "2026-12-01"
 user-id = 290593
 user-login = "neumann-paulmann"
 user-name = "Richard Neumann"
@@ -35,6 +35,21 @@ when = "2026-11-28"
 user-id = 290593
 user-login = "neumann-paulmann"
 user-name = "Richard Neumann"
+
+[[publisher.jiff]]
+version = "1.0.3"
+when = "2026-11-24"
+trusted-publisher = "github:BurntSushi/jiff"
+
+[[publisher.jiff-core]]
+version = "1.0.2"
+when = "2026-11-24"
+trusted-publisher = "github:BurntSushi/jiff"
+
+[[publisher.jiff-static]]
+version = "1.0.3"
+when = "2026-11-24"
+trusted-publisher = "github:BurntSushi/jiff"
 
 [[publisher.le-stream]]
 version = "10.2.1"
@@ -186,6 +201,12 @@ who = "Alex Crichton <alex@alexcrichton.com>"
 criteria = "safe-to-deploy"
 delta = "0.4.1 -> 0.5.0"
 notes = "Minor changes for a `no_std` upgrade but otherwise everything looks as expected."
+
+[[audits.bytecode-alliance.audits.portable-atomic-util]]
+who = "Alex Crichton <alex@alexcrichton.com>"
+criteria = "safe-to-deploy"
+version = "0.2.8"
+notes = "Lots of unsafe code, as to be expected, but mostly a copy of the standard library's `arc.rs` and otherwise nothing awry here."
 
 [[audits.embark-studios.audits.num_enum]]
 who = "Johan Andersson <opensource@embark-studios.com>"

@@ -1,6 +1,10 @@
 
 # cargo-vet imports lock
 
+[[unpublished.ezsp]]
+version = "24.0.0"
+audited_as = "23.0.0"
+
 [[publisher.apis-saltans-aps]]
 version = "0.15.0"
 when = "2026-12-01"
